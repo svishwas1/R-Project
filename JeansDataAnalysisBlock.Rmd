@@ -1,0 +1,146 @@
+---
+title: "Jeans Data Analysis"
+output: html_document
+date: "2025-07-21"
+---
+Importing Libraries
+```{r}
+library(ggplot2)
+library(readr)
+library(dplyr)
+library(Metrics)
+library(caret)
+library(class)
+library(forcats)
+library(fastDummies)
+library(DescTools)
+library(reshape2)
+```
+
+Reading the data into jeans
+```{r}
+jeans <- read_csv("./updated_dataset.csv")
+```
+
+
+```{r}
+print((jeans))
+```
+
+Checking for null values
+```{r}
+any(is.na(jeans))
+sum(is.na(jeans))
+colSums(is.na(jeans))
+```
+
+Dropping Unecessary Columns
+```{r}
+jeans <- jeans[, !(names(jeans) %in% c("category", "type", "created_at", "category_path_size"))]
+jeans <- jeans[, !(names(jeans) %in% c("designer_names", "user/seller_score/rating_average", "location", "makeoffer", "category_size"))]
+jeans <- jeans[, !(names(jeans) %in% c("color", "department", "title", "category_path","hashtags","created_year","created_month","traits","shipping_options","price_drops","image_path"))]
+print(jeans)
+```
+
+Converting Condition Column to Numeric with Label Encoding
+```{r}
+table(jeans$condition)
+jeans$condition <- factor(jeans$condition, levels=c("is_worn", "is_used", "is_gently_used", "is_new"))
+jeans$condition <- as.numeric(jeans$condition)
+```
+
+Converting Brand Column to Numeric with One Hot Encoding
+```{r}
+table(jeans$brand)
+encoded <- dummy_cols(jeans, select_columns="brand", remove_selected_columns=TRUE)
+print(encoded)
+
+table(encoded[["brand"]])
+names(encoded)
+```
+
+Printing Sum of the Encoded Columns
+```{r}
+sum(encoded$`brand_Acne Studios` == 1)
+sum(encoded$`brand_Acne Studios` == 0)
+
+sum(encoded$`brand_Kapital` == 1)
+sum(encoded$`brand_Kapital` == 0)
+
+sum(encoded$`brand_Levi's` == 1)
+sum(encoded$`brand_Levi's` == 0)
+
+sum(encoded$`brand_Carhartt` == 1)
+sum(encoded$`brand_Carhartt` == 1)
+```
+
+Creating Heatmap
+```{r}
+data <- scale(encoded)
+cor_matrix <- round(cor(data), 2)
+melted_cor <- melt(cor_matrix)
+ggplot(data = melted_cor, aes(Var1, Var2, fill = value)) +
+  geom_tile(color = "white") + geom_text(aes(label = round(value, 2)), size=3) + scale_fill_gradient2(low = "blue", high = "red", mid = "white", 
+  midpoint = 0, limit = c(-1, 1), space = "Lab") + theme_minimal() + labs(title = "Correlation Heatmap") +
+  theme(axis.text.x = element_text(angle = 45, vjust = 1, hjust = 1))
+```
+
+Splitting into X and Y Groups
+```{r}
+X <- encoded[, !(names(encoded) %in% c("price"))]
+Y <- encoded$price
+print(X)
+print(Y)
+```
+
+Splitting into Training and Testing Groups
+```{r}
+set.seed(23)
+train_index <- createDataPartition(Y, p=0.7, list = FALSE)
+X_train <- X[train_index, ]
+X_test <- X[-train_index, ]
+Y_train <- Y[train_index]
+Y_test <- Y[-train_index]
+```
+
+Scaling the X Data
+```{r}
+scaled_data <- preProcess(X_train, method=c("center", "scale"))
+X_train_scaled <- predict(scaled_data, X_train)
+X_test_scaled <- predict(scaled_data, X_test)
+
+colnames(X_test_scaled) <- make.names(colnames(X_test_scaled))
+colnames(X_train_scaled) <- make.names(colnames(X_train_scaled))
+```
+
+Creating the Linear Model
+```{r}
+train_data <- data.frame(Y_train, X_train_scaled)
+model <- lm(Y_train ~ ., data=train_data)
+```
+
+Predicting Model on Testing Data
+```{r}
+predictions <- predict(model, newdata=X_test_scaled)
+```
+
+```{r}
+ggplot(mapping = aes(x=Y_test, y=predictions )) + geom_point()
+  + labs(title = "Predicted Data vs. Real Data", x = "Y Test Data", y = "Prediction Data")
+  + theme_minimal()
+```
+```{r}
+print(length(Y_test))
+print(length(predictions))
+mse <- mean((Y_test - predictions)^2)
+print(mse)
+
+```
+```{r}
+rss <- sum((Y_test - predictions)^2)          
+tss <- sum((Y_test - mean(Y_test))^2)           
+r2_test <- 1 - rss/tss
+
+print(r2_test)
+```
+
